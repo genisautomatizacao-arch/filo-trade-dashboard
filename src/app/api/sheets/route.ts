@@ -16,8 +16,6 @@ export async function GET() {
     const sheets = google.sheets({ version: "v4", auth });
     const spreadsheetId = process.env.GOOGLE_SHEETS_ID;
 
-    // We will attempt to fetch data. If missing env vars or sheet fails, we return mock data
-    // so the dashboard still builds and shows something beautiful.
     let tradesResponse = null;
     let resumoResponse = null;
     let statusResponse = null;
@@ -25,76 +23,65 @@ export async function GET() {
     if (spreadsheetId && process.env.GOOGLE_PRIVATE_KEY) {
       try {
         [tradesResponse, resumoResponse, statusResponse] = await Promise.all([
-          sheets.spreadsheets.values.get({
-            spreadsheetId,
-            range: "Trades!A2:E50",
-          }),
-          sheets.spreadsheets.values.get({
-            spreadsheetId,
-            range: "Resumo!A2:B30",
-          }),
-          sheets.spreadsheets.values.get({
-            spreadsheetId,
-            range: "Status!A1:B10",
-          })
+          sheets.spreadsheets.values.get({ spreadsheetId, range: "Trades!A2:J500" }),
+          sheets.spreadsheets.values.get({ spreadsheetId, range: "Resumo!A2:C300" }),
+          sheets.spreadsheets.values.get({ spreadsheetId, range: "Status!A1:B10" })
         ]);
       } catch (err: any) {
-        console.warn("Sheets fetch error. Using mock data.", err.message);
+        console.warn("Sheets fetch error.", err.message);
       }
     }
 
     // Parse Trades
-    let trades = [];
+    let trades: any[] = [];
     if (tradesResponse?.data?.values) {
-      trades = tradesResponse.data.values.map((row: any, i: number) => ({
-        id: i,
-        time: row[0] || "",
-        asset: row[1] || "",
-        direction: row[2] || "",
-        profit: parseFloat(row[4] || "0"),
-      }));
-    } else {
-      trades = [
-        { id: 1, time: "10:30", asset: "EURUSD", direction: "Buy", profit: 15.5 },
-        { id: 2, time: "11:15", asset: "GBPUSD", direction: "Sell", profit: -5.2 },
-        { id: 3, time: "14:00", asset: "USDJPY", direction: "Buy", profit: 22.0 },
-      ];
+      trades = tradesResponse.data.values.map((row: any, i: number) => {
+        const profit = parseFloat(row[7] || row[9] || "0"); // Index 7 is Lucro R$
+        return {
+          id: i,
+          time: row[0] || "",
+          asset: row[1] || "", // COMPRA/VENDA
+          direction: row[1] || "",
+          profit: isNaN(profit) ? 0 : profit,
+        };
+      });
     }
 
     // Parse Resumo
-    let resumo = [];
+    let resumo: any[] = [];
     if (resumoResponse?.data?.values) {
-      resumo = resumoResponse.data.values.map((row: any) => ({
-        date: row[0] || "",
-        profit: parseFloat(row[1] || "0"),
-      }));
-    } else {
-      resumo = [
-        { date: "15/08", profit: -50 },
-        { date: "16/08", profit: 120 },
-        { date: "17/08", profit: 80 },
-        { date: "18/08", profit: 210 },
-        { date: "19/08", profit: -30 },
-        { date: "20/08", profit: 150 },
-        { date: "21/08", profit: 32.3 },
-      ];
+      resumo = resumoResponse.data.values.map((row: any) => {
+        const p = parseFloat(row[1] || "0");
+        return {
+          date: row[0] || "",
+          profit: isNaN(p) ? 0 : p,
+        };
+      });
     }
 
-    // Parse Status
-    let status: any = {};
+    // Parse Status mapping exact rows from Python script
+    // 0: Última Atualização, 1: Posição Aberta, 2: Lucro Flutuante, 3: Lucro do Dia, 4: Robô, 5: Saldo
+    let status = {
+      robo: "Desconectado",
+      ultimaAtualizacao: new Date().toLocaleTimeString('pt-BR'),
+      saldo: 0,
+      posicaoAberta: "Nenhuma",
+      lucroFlutuante: 0,
+    };
+
     if (statusResponse?.data?.values) {
-      statusResponse.data.values.forEach((row: any) => {
-        if (row[0] && row[1]) {
-          status[row[0]] = row[1];
-        }
-      });
-    } else {
+      const rows = statusResponse.data.values;
+      const getVal = (i: number) => (rows[i] && rows[i][1]) ? rows[i][1] : "";
+      
+      const floatProfit = parseFloat(getVal(2));
+      const balance = parseFloat(getVal(5));
+      
       status = {
-        "Robô": "Ativo",
-        "Última Atualização": new Date().toLocaleTimeString('pt-BR'),
-        "Saldo": "10500.00",
-        "Posição Aberta": "EURUSD (Buy)",
-        "Lucro Flutuante": "12.50"
+        ultimaAtualizacao: getVal(0) || status.ultimaAtualizacao,
+        posicaoAberta: getVal(1) || status.posicaoAberta,
+        lucroFlutuante: isNaN(floatProfit) ? 0 : floatProfit,
+        robo: getVal(4) || status.robo,
+        saldo: isNaN(balance) ? 0 : balance,
       };
     }
 
@@ -104,14 +91,10 @@ export async function GET() {
     const lucroHoje = trades.reduce((acc, t) => acc + t.profit, 0);
 
     return NextResponse.json({
-      trades,
+      trades: trades.reverse().slice(0, 50), // Last 50 trades
       resumo,
       status: {
-        robo: status["Robô"] || "Desconectado",
-        ultimaAtualizacao: status["Última Atualização"] || new Date().toLocaleTimeString('pt-BR'),
-        saldo: parseFloat(status["Saldo"] || "0"),
-        posicaoAberta: status["Posição Aberta"] || "Nenhuma",
-        lucroFlutuante: parseFloat(status["Lucro Flutuante"] || "0"),
+        ...status,
         lucroHoje,
         winRate,
         totalTrades
