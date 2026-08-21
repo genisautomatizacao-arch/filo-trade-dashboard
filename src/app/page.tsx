@@ -77,7 +77,7 @@ export default function Dashboard() {
       {/* Top Row Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <ProfitCard
-          title="Lucro Hoje"
+          title="Lucro do Mês"
           value={`R$ ${status.lucroHoje.toFixed(2)}`}
           valueColor={isProfitToday ? "text-emerald-400" : "text-red-400"}
         />
